@@ -119,6 +119,6 @@ cargo run
 ![image info](./pictures/binc-output.png)
 - It is possible to make binc to print logs by passing flag -v in command line.
 To report a bug please do `binc -vvvv -e '...'` with commands which caused a bug,
-and copy output to the issues of the repo. 
+The trace includes the full arguments, including expressions. Check the output for private data before sharing it in an issue.
 - Set history size by passing --history=X in command line, where X is a desired history length.
 - An attempt to set a negative number to the buffer with command `$ binc -e -- '-1'` won't work.
