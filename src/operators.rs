@@ -15,7 +15,7 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 use crate::syntax::{LeftOperandSource, RightOperandSource};
-use crate::buffer::{BincBuffer, BitsIndexRange, BitIndex, BincBufferType};
+use crate::buffer::{BincBuffer, BitsIndexRange, BitIndex, BincBufferType, FormatSpec};
 use colored::{Colorize, Color};
 use rand::random;
 use log::trace;
@@ -81,6 +81,7 @@ pub fn operator_assign(buffer: &mut BincBuffer, left: LeftOperandSource, right: 
             }
         }
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => return Err("No second operand!".to_owned())
     }
     Ok((Historical, None))
@@ -110,6 +111,7 @@ pub fn operator_sum(buffer: &mut BincBuffer, left: LeftOperandSource, right: Rig
             }
         }
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => return Err("No second operand!".to_owned())
     }
     Ok((Historical, None))
@@ -137,6 +139,7 @@ pub fn operator_sub(buffer: &mut BincBuffer, left: LeftOperandSource, right: Rig
             }
         }
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => return Err("No second operand!".to_owned())
     }
     Ok((Historical, None))
@@ -164,6 +167,7 @@ pub fn operator_mul(buffer: &mut BincBuffer, left: LeftOperandSource, right: Rig
             }
         }
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => return Err("No second operand!".to_owned())
     }
     Ok((Historical, None))
@@ -199,6 +203,7 @@ pub fn operator_div(buffer: &mut BincBuffer, left: LeftOperandSource, right: Rig
             }
         }
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => return Err("No second operand!".to_owned())
     }
     Ok((Historical, None))
@@ -226,6 +231,7 @@ pub fn operator_mod(buffer: &mut BincBuffer, left: LeftOperandSource, right: Rig
             }
         }
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => return Err("No second operand!".to_owned())
     }
     Ok((Historical, None))
@@ -253,6 +259,7 @@ pub fn operator_pow(buffer: &mut BincBuffer, left: LeftOperandSource, right: Rig
             }
         }
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => {
             match left {
                 LeftOperandSource::RangeSource(target_range) => {
@@ -287,6 +294,7 @@ pub fn operator_root(buffer: &mut BincBuffer, left: LeftOperandSource, right: Ri
             }
         }
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => {
             match left {
                 LeftOperandSource::RangeSource(target_range) => {
@@ -321,6 +329,7 @@ pub fn operator_xor(buffer: &mut BincBuffer, left: LeftOperandSource, right: Rig
             }
         }
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => return Err("No second operand!".to_owned())
     }
     Ok((Historical, None))
@@ -348,6 +357,7 @@ pub fn operator_and(buffer: &mut BincBuffer, left: LeftOperandSource, right: Rig
             }
         }
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => return Err("No second operand!".to_owned())
     }
     Ok((Historical, None))
@@ -375,6 +385,7 @@ pub fn operator_or(buffer: &mut BincBuffer, left: LeftOperandSource, right: Righ
             }
         }
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => return Err("No second operand!".to_owned())
     }
     Ok((Historical, None))
@@ -393,6 +404,7 @@ pub fn operator_not(buffer: &mut BincBuffer, left: LeftOperandSource, right: Rig
             }
         }
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => {
             match left {
                 LeftOperandSource::RangeSource(target_range) => {
@@ -411,6 +423,7 @@ pub fn operator_reverse(buffer: &mut BincBuffer, left: LeftOperandSource, right:
         RightOperandSource::DirectSource(_) => return Err("No second operand allowed!".to_owned()),
         RightOperandSource::RangeSource(_) => return Err("No second operand allowed!".to_owned()),
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => {
             match left {
                 LeftOperandSource::RangeSource(target_range) => {
@@ -428,6 +441,7 @@ pub fn operator_random(buffer: &mut BincBuffer, left: LeftOperandSource, right: 
         RightOperandSource::DirectSource(_) => return Err("No second operand allowed!".to_owned()),
         RightOperandSource::RangeSource(_) => return Err("No second operand allowed!".to_owned()),
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => {
             match left {
                 LeftOperandSource::RangeSource(target_range) => {
@@ -445,6 +459,7 @@ pub fn operator_shuffle(buffer: &mut BincBuffer, left: LeftOperandSource, right:
         RightOperandSource::DirectSource(_) => return Err("No second operand allowed!".to_owned()),
         RightOperandSource::RangeSource(_) => return Err("No second operand allowed!".to_owned()),
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => {
             match left {
                 LeftOperandSource::RangeSource(target_range) => {
@@ -478,6 +493,7 @@ pub fn operator_signed_shift_left(buffer: &mut BincBuffer, left: LeftOperandSour
             }
         }
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => {
             match left {
                 LeftOperandSource::RangeSource(target_range) => {
@@ -513,6 +529,7 @@ pub fn operator_signed_shift_right(buffer: &mut BincBuffer, left: LeftOperandSou
             }
         }
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => {
             match left {
                 LeftOperandSource::RangeSource(target_range) => {
@@ -546,6 +563,7 @@ pub fn operator_unsigned_shift_right(buffer: &mut BincBuffer, left: LeftOperandS
             }
         }
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => {
             match left {
                 LeftOperandSource::RangeSource(target_range) => {
@@ -578,6 +596,7 @@ pub fn operator_unsigned_cyclic_shift_right(buffer: &mut BincBuffer, left: LeftO
             }
         }
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => {
             match left {
                 LeftOperandSource::RangeSource(target_range) => {
@@ -610,6 +629,7 @@ pub fn operator_unsigned_cyclic_shift_left(buffer: &mut BincBuffer, left: LeftOp
             }
         }
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => {
             match left {
                 LeftOperandSource::RangeSource(target_range) => {
@@ -649,6 +669,7 @@ pub fn operator_count(buffer: &mut BincBuffer, left: LeftOperandSource, right: R
             return Err("Count operation does not read range, specify 1 or 0".to_owned());
         }
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => {
             match left {
                 LeftOperandSource::RangeSource(target_range) => {
@@ -694,6 +715,7 @@ pub fn operator_greater(buffer: &mut BincBuffer, left: LeftOperandSource, right:
             }
         }
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => return Err("No second operand!".to_owned())
     }
     Ok((Historical, None))
@@ -722,6 +744,7 @@ pub fn operator_less(buffer: &mut BincBuffer, left: LeftOperandSource, right: Ri
             }
         }
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => return Err("No second operand!".to_owned())
     }
     Ok((Historical, None))
@@ -750,6 +773,7 @@ pub fn operator_equals(buffer: &mut BincBuffer, left: LeftOperandSource, right: 
             }
         }
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => return Err("No second operand!".to_owned())
     }
     Ok((Historical, None))
@@ -770,6 +794,7 @@ pub fn operator_swap(buffer: &mut BincBuffer, left: LeftOperandSource, right: Ri
             }
         }
         RightOperandSource::NamedAccessSource(_) => {},
+        RightOperandSource::FormatSource(_) => return Err("Format operand is not supported for this operator".to_owned()),
         RightOperandSource::Empty => return Err("No second operand!".to_owned())
     }
     Ok((Historical, None))
@@ -801,5 +826,24 @@ pub fn operator_undo(_: &mut BincBuffer, _: LeftOperandSource, _: RightOperandSo
 
 pub fn operator_redo(_: &mut BincBuffer, _: LeftOperandSource, _: RightOperandSource) -> OperationResult {
     Ok((Redo, None))
+}
+
+pub fn operator_printf(buffer: &mut BincBuffer, left: LeftOperandSource, right: RightOperandSource) -> OperationResult {
+    let range = match left {
+        LeftOperandSource::RangeSource(range) => range,
+        LeftOperandSource::NamedAccessSource(_) => {
+            return Err("Named access is not supported for printf".to_owned());
+        }
+    };
+    let format_str = match right {
+        RightOperandSource::FormatSource(spec) => spec,
+        RightOperandSource::Empty => {
+            return Err("Format specifier is required, e.g. printf x or printf 0b".to_owned());
+        }
+        _ => return Err("Expected format specifier for printf".to_owned()),
+    };
+    let spec = FormatSpec::parse(&format_str, false)?;
+    let formatted = buffer.format_range(range, &spec)?;
+    Ok((Nonhistorical, Some(formatted)))
 }
 
