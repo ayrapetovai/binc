@@ -266,10 +266,12 @@ fn main() {
             return;
         }
     };
-    debug!("History size {}", history_size);
 
     let append_output = matches.is_present("append_output");
     stderrlog::new().module(module_path!()).verbosity(verbosity_level).init().unwrap();
+
+    trace!("Command line arguments: {:?}", std::env::args_os().skip(1).collect::<Vec<_>>());
+    debug!("History size {}", history_size);
 
     match matches.value_of("expression") {
         Some(commands) => {
