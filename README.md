@@ -87,7 +87,7 @@ To quit binc press `[CTRL+C]`, `[CTRL+D]` or `[CTRL+Q]`.
 | `intX`     | treat buffer as an integer, X - bits: 8, 16, 32, 64, 128.   |
 | `floatX`   | treat buffer as a floating point one, X - bits. (not ready) |
 | `fixedX`   | treat buffer as a fixed point one, X - bits. (not ready)    |
-| `printf`   | prints buffer in a specified format. (not ready)            |
+| `printf`   | prints buffer in a specified format (`[p][0](b|o|d|h|x|H|X)` or `c`). |
 | `signed`   | treat buffer as singed int (bit width does not change)      |
 | `unsigned` | treat buffer as unsigned int (bit width does not change)    |
 
@@ -99,7 +99,7 @@ To quit binc press `[CTRL+C]`, `[CTRL+D]` or `[CTRL+Q]`.
 `(binc) /2;>>1` divides buffer's value by 2 and shifts right one bit.  
 `(binc) [31]=1` set 31st bit of the buffer to 1, the number in buffer becomes negative.    
 `(binc) [31:24] cnt 0` count zero bits in range from 24th bit to 31st bit inclusive.  
-`(binc) [15:4] printf x` prints bits from 4 to 15 inclusive as hexadecimal (not ready).  
+`(binc) [15:4] printf x` prints bits from 4 to 15 inclusive as hexadecimal.  
 `(binc) [15:0] <> [31:16]` swap values of lower and higher bits of the buffer.  
 `(binc) '愛'` set a kanji code to the buffer.  
 `(binc) !` do arithmetic negation on the buffer. X becomes -X.  

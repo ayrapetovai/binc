@@ -21,7 +21,7 @@ mod buffer;
 mod operators;
 mod history;
 
-use buffer::{BincBuffer, BincBufferType};
+use buffer::{BincBuffer, BincBufferType, BitIndex, BitsIndexRange, FormatSpec};
 
 use log::{error, trace, debug};
 use rustyline::config::Configurer;
@@ -153,7 +153,7 @@ fn interactive_routine(history_size: usize, append_output: bool) {
     }
 }
 
-fn not_interactive_routine(commands: &str, format: &str, prepend0: bool) -> String {
+fn not_interactive_routine_with_options(commands: &str, format: &str, prepend0: bool, explicit_format: bool) -> String {
     let mut main_buffer = BincBuffer::new(BincBufferType::Integer, true, 32).unwrap();
 
     trace!("interactive: got commands: '{}'", commands);
@@ -162,6 +162,7 @@ fn not_interactive_routine(commands: &str, format: &str, prepend0: bool) -> Stri
         debug!("nothing to do");
         exit(1);
     }
+    let mut outputs: Vec<String> = Vec::new();
     for command in command_list {
         if command.is_empty() {
             debug!("skipping empty command");
@@ -170,7 +171,7 @@ fn not_interactive_routine(commands: &str, format: &str, prepend0: bool) -> Stri
         match generate_executor(command) {
             Ok(executor) => {
                 match executor(&mut main_buffer) {
-                    Ok((handler_result, _)) => {
+                    Ok((handler_result, optional_message)) => {
                         match handler_result {
                             HandlerResult::Historical => {},
                             HandlerResult::Undo => {
@@ -180,6 +181,9 @@ fn not_interactive_routine(commands: &str, format: &str, prepend0: bool) -> Stri
                                 eprintln!("redo does not work in non-interactive mode");
                             },
                             HandlerResult::Nonhistorical => {}
+                        }
+                        if let Some(message) = optional_message {
+                            outputs.push(message);
                         }
                     }
                     Err(err_msg) => {
@@ -196,19 +200,27 @@ fn not_interactive_routine(commands: &str, format: &str, prepend0: bool) -> Stri
         }
     }
     trace!("command executing is done, format is '{}', prepend is '{}'", format, prepend0);
-    // FIXME refactor format parsing
-    let output = match format {
-        "0x" | "0h" => main_buffer.to_string(16, true, prepend0),
-        "x" | "h" => main_buffer.to_string(16, false, prepend0),
-        "0d" => main_buffer.to_string(10, true, prepend0),
-        "d" => main_buffer.to_string(10, false, prepend0),
-        "0o" => main_buffer.to_string(8, true, prepend0),
-        "o" => main_buffer.to_string(8, false, prepend0),
-        "0b" => main_buffer.to_string(2, true, prepend0),
-        "b" => main_buffer.to_string(2, false, prepend0),
-        _ => "".to_owned()
-    };
-    output
+    if explicit_format || outputs.is_empty() {
+        let formatted = if format.is_empty() {
+            String::new()
+        } else {
+            match FormatSpec::parse(format, prepend0) {
+                Ok(spec) => main_buffer
+                    .format_range(BitsIndexRange(BitIndex::HighestBit, BitIndex::LowestBit), &spec)
+                    .unwrap_or_default(),
+                Err(_) => String::new(),
+            }
+        };
+        if !formatted.is_empty() {
+            outputs.push(formatted);
+        }
+    }
+    outputs.join("\n")
+}
+
+#[cfg(test)]
+fn not_interactive_routine(commands: &str, format: &str, prepend0: bool) -> String {
+    not_interactive_routine_with_options(commands, format, prepend0, true)
 }
 
 fn main() {
@@ -276,8 +288,9 @@ fn main() {
     match matches.value_of("expression") {
         Some(commands) => {
             let format = matches.value_of("format").unwrap();
+            let explicit_format = matches.occurrences_of("format") > 0;
             let prepend0 = matches.is_present("prepend0");
-            let output = not_interactive_routine(commands, format, prepend0);
+            let output = not_interactive_routine_with_options(commands, format, prepend0, explicit_format);
             if !output.is_empty() {
                 println!("{}", output);
             }

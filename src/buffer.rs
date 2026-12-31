@@ -37,6 +37,71 @@ pub enum BincBufferType {
     Fixed,
 }
 
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub struct FormatSpec {
+    pub radix: u32,
+    pub with_prefix: bool,
+    pub prepend0: bool,
+    pub uppercase: bool,
+    pub as_char: bool,
+}
+
+impl FormatSpec {
+    pub fn parse(spec: &str, default_prepend0: bool) -> Result<Self, String> {
+        if spec == "c" {
+            return Ok(Self {
+                radix: 0,
+                with_prefix: false,
+                prepend0: false,
+                uppercase: false,
+                as_char: true,
+            });
+        }
+
+        let mut with_prefix = false;
+        let mut prepend0 = default_prepend0;
+        let mut seen_p = false;
+        let mut chars = spec.chars().peekable();
+
+        while let Some(&c) = chars.peek() {
+            match c {
+                '0' if !with_prefix => {
+                    with_prefix = true;
+                    chars.next();
+                }
+                'p' if !seen_p => {
+                    seen_p = true;
+                    prepend0 = true;
+                    chars.next();
+                }
+                _ => break,
+            }
+        }
+
+        let format_char = match chars.next() {
+            Some(c) if chars.peek().is_none() => c,
+            _ => return Err(format!("Invalid format specifier '{}'. Expected [p][0](b|o|d|h|x|H|X) or c", spec)),
+        };
+
+        let (radix, uppercase) = match format_char {
+            'b' => (2, false),
+            'o' => (8, false),
+            'd' => (10, false),
+            'h' | 'x' => (16, false),
+            'H' | 'X' => (16, true),
+            _ => return Err(format!("Invalid format specifier '{}'. Expected [p][0](b|o|d|h|x|H|X) or c", spec)),
+        };
+
+        Ok(Self {
+            radix,
+            with_prefix,
+            prepend0,
+            uppercase,
+            as_char: false,
+        })
+    }
+}
+
 // TODO user struct BitUint from crate 'num-bigint'
 type BufferType = u128;
 
@@ -375,10 +440,7 @@ impl BincBuffer {
     }
 
     pub fn to_string_as_char(&self) -> String {
-        match char::from_u32(self.to_u128() as u32) {
-            Some(c) => if !c.is_control() { format!("'{}'", c) } else { " ? ".to_owned() },
-            None => " ? ".to_owned()
-        }
+        char_from_u128(self.to_u128())
     }
 
     pub fn to_string_prefixed(&self, radix: u32) -> String {
@@ -386,45 +448,61 @@ impl BincBuffer {
     }
 
     pub fn to_string(&self, radix: u32, with_prefix: bool, prepend0: bool) -> String {
+        if !matches!(radix, 2 | 8 | 10 | 16) {
+            panic!("cannot translate to number of radix {}", radix);
+        }
+        let spec = FormatSpec {
+            radix,
+            with_prefix,
+            prepend0,
+            uppercase: false,
+            as_char: false,
+        };
+        self.format_full_buffer(&spec)
+    }
+
+    fn format_full_buffer(&self, spec: &FormatSpec) -> String {
+        if spec.as_char {
+            return self.to_string_as_char();
+        }
         let value = if self.is_negative() {
-            !(self.buffer - 1) & mask_n_ones_from_right(self.effective_bits - 1)
+            (!self.buffer).wrapping_add(1) & mask_n_ones_from_right(self.effective_bits.min(128))
         } else {
             self.buffer
         };
 
-        // TODO formatting of arbitrary radix
-        let mut formatted = match radix {
-            2 => format!("{:b}", value).to_owned(),
-            8 => format!("{:o}", value).to_owned(),
-            10 => format!("{}", value).to_owned(),
-            16 => format!("{:x}", value).to_owned(),
-            _ => panic!("cannot translate to number of radix {}", radix)
-        };
-
-        if prepend0 {
-            let max_digits_to_represent_the_number = self.number_of_digits_in_radix(radix) - 1;
-            let zeroes_count = max_digits_to_represent_the_number - formatted.len();
-            trace!("padding {} zeroes to {} digits of '{}' to make {} digits", zeroes_count, formatted.len(), formatted, max_digits_to_represent_the_number);
-
-            for _ in 0..zeroes_count {
-                formatted.insert_str(0, "0");
-            }
-        }
-
-        if with_prefix {
-            match radix {
-                2 => formatted.insert_str(0, "0b"),
-                8 => formatted.insert_str(0, "0o"),
-                10 => formatted.insert_str(0, "0d"),
-                16 => formatted.insert_str(0, "0x"),
-                _ => panic!("cannot choose prefix for radix {}", radix)
-            }
-        }
+        let pad_digits = self.number_of_digits_in_radix(spec.radix).saturating_sub(1);
+        let mut formatted = format_unsigned(value, pad_digits, spec);
 
         if self.is_negative() {
             formatted.insert(0, '-');
         }
         formatted
+    }
+
+    pub fn format_range(&self, range: BitsIndexRange, spec: &FormatSpec) -> Result<String, String> {
+        let high = self.resolve_bit_index(range.0);
+        let low = self.resolve_bit_index(range.1);
+        if high >= self.effective_bits {
+            return Err(format!("Bit index {} is out of bounds for {}-bit buffer", high, self.effective_bits));
+        }
+        if high < low {
+            return Err(format!("Invalid bit range [{}:{}]: high index must be >= low index", high, low));
+        }
+        if low == 0 && high == self.effective_bits - 1 {
+            return Ok(self.format_full_buffer(spec));
+        }
+        let width = high - low + 1;
+        if high >= 128 || width > 128 {
+            return Err(format!("Bit range [{}:{}] exceeds 128-bit storage", high, low));
+        }
+
+        let bits = self.get_bits(range);
+        if spec.as_char {
+            return Ok(char_from_u128(bits));
+        }
+        let pad_digits = max_digits_for_bits(width, spec.radix);
+        Ok(format_unsigned(bits, pad_digits, spec))
     }
 
     pub fn is_negative(&self) -> bool {
@@ -438,6 +516,73 @@ impl BincBuffer {
     pub fn signed(&self) -> bool {
         self.is_signed
     }
+}
+
+fn char_from_u128(value: u128) -> String {
+    if value <= u32::MAX as u128 {
+        match char::from_u32(value as u32) {
+            Some(c) if !c.is_control() => format!("'{}'", c),
+            _ => " ? ".to_owned(),
+        }
+    } else {
+        " ? ".to_owned()
+    }
+}
+
+fn max_digits_for_bits(width: usize, radix: u32) -> usize {
+    match radix {
+        2 => width,
+        8 => (width + 2) / 3,
+        16 => (width + 3) / 4,
+        10 => {
+            let max_val = if width >= 128 { u128::MAX } else { (1u128 << width) - 1 };
+            max_val.to_string().len()
+        }
+        _ => unreachable!("FormatSpec only allows radix 2, 8, 10, 16"),
+    }
+}
+
+fn format_unsigned(value: u128, pad_digits: usize, spec: &FormatSpec) -> String {
+    let mut formatted = match (spec.radix, spec.uppercase) {
+        (2, _) => format!("{:b}", value),
+        (8, _) => format!("{:o}", value),
+        (10, _) => format!("{}", value),
+        (16, false) => format!("{:x}", value),
+        (16, true) => format!("{:X}", value),
+        _ => unreachable!("FormatSpec only allows radix 2, 8, 10, 16"),
+    };
+
+    if spec.prepend0 {
+        let zeroes_count = pad_digits.saturating_sub(formatted.len());
+        if zeroes_count > 0 {
+            trace!(
+                "padding {} zeroes to {} digits of '{}' to make {} digits",
+                zeroes_count,
+                formatted.len(),
+                formatted,
+                pad_digits
+            );
+            let mut padded = String::with_capacity(zeroes_count + formatted.len());
+            for _ in 0..zeroes_count {
+                padded.push('0');
+            }
+            padded.push_str(&formatted);
+            formatted = padded;
+        }
+    }
+
+    if spec.with_prefix {
+        let prefix = match spec.radix {
+            2 => "0b",
+            8 => "0o",
+            10 => "0d",
+            16 => "0x",
+            _ => unreachable!("FormatSpec only allows radix 2, 8, 10, 16"),
+        };
+        formatted.insert_str(0, prefix);
+    }
+
+    formatted
 }
 
 fn mask_nth_bit(n: usize) -> u128 {
@@ -758,4 +903,61 @@ fn rounding_up_to_the_next_power_of_two() {
     assert_eq!(256, next_power_of_two_rounded_up(256).unwrap());
     assert_eq!(512, next_power_of_two_rounded_up(257).unwrap());
     assert_eq!(512, next_power_of_two_rounded_up(512).unwrap());
+}
+
+#[test]
+fn format_spec_parsing() {
+    assert_eq!(
+        FormatSpec::parse("0x", false).unwrap(),
+        FormatSpec { radix: 16, with_prefix: true, prepend0: false, uppercase: false, as_char: false }
+    );
+    assert_eq!(
+        FormatSpec::parse("p0b", false).unwrap(),
+        FormatSpec { radix: 2, with_prefix: true, prepend0: true, uppercase: false, as_char: false }
+    );
+    assert_eq!(
+        FormatSpec::parse("0pX", false).unwrap(),
+        FormatSpec { radix: 16, with_prefix: true, prepend0: true, uppercase: true, as_char: false }
+    );
+    assert_eq!(
+        FormatSpec::parse("c", false).unwrap(),
+        FormatSpec { radix: 0, with_prefix: false, prepend0: false, uppercase: false, as_char: true }
+    );
+
+    assert!(FormatSpec::parse("", false).is_err());
+    assert!(FormatSpec::parse("0", false).is_err());
+    assert!(FormatSpec::parse("p", false).is_err());
+    assert!(FormatSpec::parse("00x", false).is_err());
+    assert!(FormatSpec::parse("ppx", false).is_err());
+    assert!(FormatSpec::parse("pc", false).is_err());
+    assert!(FormatSpec::parse("z", false).is_err());
+    assert!(FormatSpec::parse("xx", false).is_err());
+}
+
+#[test]
+fn format_range_buffer_and_slices() {
+    let mut buf = BincBuffer::new(BincBufferType::Integer, true, 32).unwrap();
+    buf.set_bits(BitsIndexRange(BitIndex::HighestBit, BitIndex::LowestBit), 0x1234);
+
+    assert_eq!("1234", buf.format_range(BitsIndexRange(BitIndex::HighestBit, BitIndex::LowestBit), &FormatSpec::parse("x", false).unwrap()).unwrap());
+    assert_eq!("0x00001234", buf.format_range(BitsIndexRange(BitIndex::HighestBit, BitIndex::LowestBit), &FormatSpec::parse("p0x", false).unwrap()).unwrap());
+    assert_eq!("123", buf.format_range(BitsIndexRange(BitIndex::IndexedBit(15), BitIndex::IndexedBit(4)), &FormatSpec::parse("x", false).unwrap()).unwrap());
+    assert_eq!("000100100011", buf.format_range(BitsIndexRange(BitIndex::IndexedBit(15), BitIndex::IndexedBit(4)), &FormatSpec::parse("pb", false).unwrap()).unwrap());
+    assert_eq!("'4'", buf.format_range(BitsIndexRange(BitIndex::IndexedBit(7), BitIndex::IndexedBit(0)), &FormatSpec::parse("c", false).unwrap()).unwrap());
+
+    // Signed negative full buffer and sub-range
+    buf.set_bits(BitsIndexRange(BitIndex::HighestBit, BitIndex::LowestBit), (-42i32) as u32 as u128);
+    assert_eq!("-42", buf.format_range(BitsIndexRange(BitIndex::HighestBit, BitIndex::LowestBit), &FormatSpec::parse("d", false).unwrap()).unwrap());
+    assert_eq!("-0x2a", buf.format_range(BitsIndexRange(BitIndex::HighestBit, BitIndex::LowestBit), &FormatSpec::parse("0x", false).unwrap()).unwrap());
+    assert_eq!("255", buf.format_range(BitsIndexRange(BitIndex::IndexedBit(31), BitIndex::IndexedBit(24)), &FormatSpec::parse("d", false).unwrap()).unwrap());
+
+    // Large unsigned value with prepend0 must not panic
+    buf.convert(BincBufferType::Integer, false, 32);
+    buf.set_bits(BitsIndexRange(BitIndex::HighestBit, BitIndex::LowestBit), u32::MAX as u128);
+    assert_eq!("4294967295", buf.format_range(BitsIndexRange(BitIndex::HighestBit, BitIndex::LowestBit), &FormatSpec::parse("pd", false).unwrap()).unwrap());
+    assert_eq!("37777777777", buf.format_range(BitsIndexRange(BitIndex::HighestBit, BitIndex::LowestBit), &FormatSpec::parse("po", false).unwrap()).unwrap());
+
+    // Out-of-bounds and inverted ranges return Err
+    assert!(buf.format_range(BitsIndexRange(BitIndex::IndexedBit(32), BitIndex::IndexedBit(0)), &FormatSpec::parse("x", false).unwrap()).is_err());
+    assert!(buf.format_range(BitsIndexRange(BitIndex::IndexedBit(3), BitIndex::IndexedBit(5)), &FormatSpec::parse("x", false).unwrap()).is_err());
 }

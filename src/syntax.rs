@@ -48,6 +48,7 @@ use crate::operators::operator_swap;
 use crate::operators::operator_negate;
 use crate::operators::operator_undo;
 use crate::operators::operator_redo;
+use crate::operators::operator_printf;
 use log::trace;
 use std::iter::FromIterator;
 
@@ -70,6 +71,7 @@ pub enum RightOperandSource {
     RangeSource(BitsIndexRange),
     NamedAccessSource(NamedAccess),
     DirectSource(BincBuffer),
+    FormatSource(String),
     Empty,
 }
 
@@ -239,43 +241,67 @@ fn syntax_letter(it: ParsingIterator) -> Result<(ParsingIterator, RightOperandSo
     }
 }
 
-fn syntax_operator(it: ParsingIterator) -> (ParsingIterator, Option<Operator>) {
+enum ParsedOperator {
+    Value(Operator),
+    Format(Operator),
+}
+
+fn syntax_operator(it: ParsingIterator) -> (ParsingIterator, Option<ParsedOperator>) {
     trace!("syntax_operator: rest {:?}", it.rest());
     match it.current() {
-        Some('u') if it.match_from_current("unsigned") => (it.rewind_n(8), Some(operator_unsigned as Operator)),
-        Some('s') if it.match_from_current("signed") => (it.rewind_n(6), Some(operator_signed as Operator)),
-        Some('h') if it.match_from_current("help") => (it.rewind_n(4), Some(operator_show_help as Operator)),
-        Some('u') if it.match_from_current("undo") => (it.rewind_n(4), Some(operator_undo as Operator)),
-        Some('r') if it.match_from_current("redo") => (it.rewind_n(4), Some(operator_redo as Operator)),
-        Some('r') if it.match_from_current("root") => (it.rewind_n(4), Some(operator_root as Operator)),
-        Some('r') if it.match_from_current("rnd") => (it.rewind_n(3), Some(operator_random as Operator)),
-        Some('s') if it.match_from_current("shf") => (it.rewind_n(3), Some(operator_shuffle as Operator)),
-        Some('r') if it.match_from_current("rev") => (it.rewind_n(3), Some(operator_reverse as Operator)),
-        Some('c') if it.match_from_current("cnt") => (it.rewind_n(3), Some(operator_count as Operator)),
-        Some('i') if it.match_from_current("int") => (it.rewind_n(3), Some(operator_int_bits_width as Operator)),
-        Some('p') if it.match_from_current("pow") => (it.rewind_n(3), Some(operator_pow as Operator)),
-        Some('~') if it.match_from_current("~>>") => (it.rewind_n(3), Some(operator_unsigned_cyclic_shift_right as Operator)),
-        Some('<') if it.match_from_current("<<~") => (it.rewind_n(3), Some(operator_unsigned_cyclic_shift_left as Operator)),
-        Some('>') if it.match_from_current(">>>") => (it.rewind_n(3), Some(operator_unsigned_shift_right as Operator)),
-        Some('<') if it.match_from_current("<>") => (it.rewind_n(2), Some(operator_swap as Operator)),
-        Some('>') if it.match_from_current(">>") => (it.rewind_n(2), Some(operator_signed_shift_right as Operator)),
-        Some('<') if it.match_from_current("<<") => (it.rewind_n(2), Some(operator_signed_shift_left as Operator)),
-        Some('=') if it.match_from_current("==") => (it.rewind_n(2), Some(operator_equals as Operator)),
-        Some('?') => (it.rewind_n(1), Some(operator_show_help as Operator)),
-        Some('=') => (it.rewind_n(1), Some(operator_assign as Operator)),
-        Some('+') => (it.rewind_n(1), Some(operator_sum as Operator)),
-        Some('-') => (it.rewind_n(1), Some(operator_sub as Operator)),
-        Some('*') => (it.rewind_n(1), Some(operator_mul as Operator)),
-        Some('/') => (it.rewind_n(1), Some(operator_div as Operator)),
-        Some('%') => (it.rewind_n(1), Some(operator_mod as Operator)),
-        Some('>') => (it.rewind_n(1), Some(operator_greater as Operator)),
-        Some('<') => (it.rewind_n(1), Some(operator_less as Operator)),
-        Some('^') => (it.rewind_n(1), Some(operator_xor as Operator)),
-        Some('&') => (it.rewind_n(1), Some(operator_and as Operator)),
-        Some('|') => (it.rewind_n(1), Some(operator_or as Operator)),
-        Some('~') => (it.rewind_n(1), Some(operator_not as Operator)),
-        Some('!') => (it.rewind_n(1), Some(operator_negate as Operator)),
+        Some('u') if it.match_from_current("unsigned") => (it.rewind_n(8), Some(ParsedOperator::Value(operator_unsigned as Operator))),
+        Some('s') if it.match_from_current("signed") => (it.rewind_n(6), Some(ParsedOperator::Value(operator_signed as Operator))),
+        Some('p') if it.match_from_current("printf") => (it.rewind_n(6), Some(ParsedOperator::Format(operator_printf as Operator))),
+        Some('h') if it.match_from_current("help") => (it.rewind_n(4), Some(ParsedOperator::Value(operator_show_help as Operator))),
+        Some('u') if it.match_from_current("undo") => (it.rewind_n(4), Some(ParsedOperator::Value(operator_undo as Operator))),
+        Some('r') if it.match_from_current("redo") => (it.rewind_n(4), Some(ParsedOperator::Value(operator_redo as Operator))),
+        Some('r') if it.match_from_current("root") => (it.rewind_n(4), Some(ParsedOperator::Value(operator_root as Operator))),
+        Some('r') if it.match_from_current("rnd") => (it.rewind_n(3), Some(ParsedOperator::Value(operator_random as Operator))),
+        Some('s') if it.match_from_current("shf") => (it.rewind_n(3), Some(ParsedOperator::Value(operator_shuffle as Operator))),
+        Some('r') if it.match_from_current("rev") => (it.rewind_n(3), Some(ParsedOperator::Value(operator_reverse as Operator))),
+        Some('c') if it.match_from_current("cnt") => (it.rewind_n(3), Some(ParsedOperator::Value(operator_count as Operator))),
+        Some('i') if it.match_from_current("int") => (it.rewind_n(3), Some(ParsedOperator::Value(operator_int_bits_width as Operator))),
+        Some('p') if it.match_from_current("pow") => (it.rewind_n(3), Some(ParsedOperator::Value(operator_pow as Operator))),
+        Some('~') if it.match_from_current("~>>") => (it.rewind_n(3), Some(ParsedOperator::Value(operator_unsigned_cyclic_shift_right as Operator))),
+        Some('<') if it.match_from_current("<<~") => (it.rewind_n(3), Some(ParsedOperator::Value(operator_unsigned_cyclic_shift_left as Operator))),
+        Some('>') if it.match_from_current(">>>") => (it.rewind_n(3), Some(ParsedOperator::Value(operator_unsigned_shift_right as Operator))),
+        Some('<') if it.match_from_current("<>") => (it.rewind_n(2), Some(ParsedOperator::Value(operator_swap as Operator))),
+        Some('>') if it.match_from_current(">>") => (it.rewind_n(2), Some(ParsedOperator::Value(operator_signed_shift_right as Operator))),
+        Some('<') if it.match_from_current("<<") => (it.rewind_n(2), Some(ParsedOperator::Value(operator_signed_shift_left as Operator))),
+        Some('=') if it.match_from_current("==") => (it.rewind_n(2), Some(ParsedOperator::Value(operator_equals as Operator))),
+        Some('?') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_show_help as Operator))),
+        Some('=') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_assign as Operator))),
+        Some('+') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_sum as Operator))),
+        Some('-') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_sub as Operator))),
+        Some('*') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_mul as Operator))),
+        Some('/') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_div as Operator))),
+        Some('%') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_mod as Operator))),
+        Some('>') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_greater as Operator))),
+        Some('<') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_less as Operator))),
+        Some('^') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_xor as Operator))),
+        Some('&') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_and as Operator))),
+        Some('|') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_or as Operator))),
+        Some('~') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_not as Operator))),
+        Some('!') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_negate as Operator))),
         _ => (it, None)
+    }
+}
+
+fn syntax_format(mut it: ParsingIterator) -> Result<(ParsingIterator, RightOperandSource), String> {
+    trace!("syntax_format: with current symbol '{:?}'", it.current());
+    let mut format = String::new();
+    while let Some(c) = it.current() {
+        if c.is_ascii_alphanumeric() {
+            format.push(c);
+            it.next();
+        } else {
+            break;
+        }
+    }
+    if format.is_empty() {
+        Ok((it, RightOperandSource::Empty))
+    } else {
+        Ok((it, RightOperandSource::FormatSource(format)))
     }
 }
 
@@ -371,13 +397,15 @@ pub fn parse(cmd: &str) -> Result<(LeftOperandSource, Operator, RightOperandSour
         Ok((it, None)) => (it, LeftOperandSource::RangeSource(BitsIndexRange(BitIndex::HighestBit, BitIndex::LowestBit))),
         Err(message) => return Err(message)
     };
-    let (it_after_operator, operator_handler) = match syntax_operator(it_after_first_operand) {
-        (it, Some(h)) => (it, h),
-        (it, None) => (it, operator_assign as Operator)
+    let (it_after_operator, operator_handler, expects_format) = match syntax_operator(it_after_first_operand) {
+        (it, Some(ParsedOperator::Value(h))) => (it, h, false),
+        (it, Some(ParsedOperator::Format(h))) => (it, h, true),
+        (it, None) => (it, operator_assign as Operator, false),
     };
-    let (it_after_second_operand, right_operand_source) = match syntax_rvalue(it_after_operator) {
-        Ok((it, rop)) => (it, rop),
-        Err(message) => return Err(message)
+    let (it_after_second_operand, right_operand_source) = if expects_format {
+        syntax_format(it_after_operator)?
+    } else {
+        syntax_rvalue(it_after_operator)?
     };
     trace!("parse: resulting operands {:?} {:?}", left_operand_source, right_operand_source);
     if it_after_second_operand.current() != None {
@@ -639,4 +667,19 @@ fn syntax_accessor_test() {
         Ok(_) => panic!("syntax_accessor() cannot parse [:j] properly"),
         Err(_) => panic!("syntax_accessor() cannot parse")
     }
+}
+
+#[test]
+fn syntax_printf_test() {
+    let mut buf = BincBuffer::from_str("1234", 16).unwrap();
+    buf.convert(crate::buffer::BincBufferType::Integer, true, 32);
+
+    let (left, op, right) = parse("[15:4] printf 0x").unwrap();
+    let res = op(&mut buf, left, right).unwrap();
+    assert_eq!(res.1, Some("0x123".to_owned()));
+
+    let (left, op, right) = parse("printf").unwrap();
+    assert!(op(&mut buf, left, right).is_err());
+
+    assert!(parse("printf x + 1").is_err());
 }
