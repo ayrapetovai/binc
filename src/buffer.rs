@@ -201,7 +201,6 @@ impl BincBuffer {
         trace!("Number::from: parsing literal '{}', radix {}", number_literal, radix);
         let is_negative = number_literal.starts_with("-");
 
-        // TODO floating, fixed
         let mut it = number_literal.chars();
         if is_negative {
             it.next();
@@ -241,7 +240,7 @@ impl BincBuffer {
             Self {
                 buffer: buffer & mask_n_ones_from_right(length_in_bits),
                 effective_bits: length_in_bits,
-                buffer_type: if number_literal.contains(".") { BincBufferType::Float } else { BincBufferType::Integer },
+                buffer_type: BincBufferType::Integer,
                 is_signed: is_negative,
                 carry: false,
             }
@@ -286,10 +285,7 @@ impl BincBuffer {
     /// exp(ln(x)) = exp(ln(a)/n);
     /// x = exp(ln(a)/n);
     pub fn range_root_bits(&mut self, range: BitsIndexRange, power: u128) {
-        match self.buffer_type {
-            BincBufferType::Integer => self.with_range_do_arithmetics(range, Box::new(move |a: u128| ((a as f64).ln() / power as f64).exp() as u128)),
-            _ => todo!("root operation for float and fixed is not implemented")
-        }
+        self.with_range_do_arithmetics(range, Box::new(move |a: u128| ((a as f64).ln() / power as f64).exp() as u128))
     }
 
     pub fn range_mod_bits(&mut self, range: BitsIndexRange, divisor: u128) {
@@ -382,7 +378,20 @@ impl BincBuffer {
         ))
     }
 
+    pub fn is_float(&self) -> bool {
+        matches!(self.buffer_type, BincBufferType::Float)
+    }
+
+    pub fn is_full_range(&self, range: BitsIndexRange) -> bool {
+        self.resolve_bit_index(range.0) == self.effective_bits - 1
+            && self.resolve_bit_index(range.1) == 0
+    }
+
     pub fn negate(&mut self) {
+        if self.is_float() {
+            self.buffer ^= mask_nth_bit(self.effective_bits - 1);
+            return;
+        }
         self.is_signed = true;
         let num = self.get_bits(BitsIndexRange(BitIndex::HighestBit, BitIndex::LowestBit)) as i128;
         self.buffer = (-num) as u128;
@@ -465,6 +474,23 @@ impl BincBuffer {
         if spec.as_char {
             return self.to_string_as_char();
         }
+        if self.is_float() {
+            if spec.radix == 10 {
+                let value = match self.effective_bits {
+                    32 => f32::from_bits(self.buffer as u32).to_string(),
+                    64 => f64::from_bits(self.buffer as u64).to_string(),
+                    _ => unreachable!("invalid float width"),
+                };
+                if !spec.with_prefix {
+                    return value;
+                }
+                return match value.strip_prefix('-') {
+                    Some(digits) => format!("-0d{}", digits),
+                    None => format!("0d{}", value),
+                };
+            }
+            return format_unsigned(self.buffer, max_digits_for_bits(self.effective_bits, spec.radix), spec);
+        }
         let value = if self.is_negative() {
             (!self.buffer).wrapping_add(1) & mask_n_ones_from_right(self.effective_bits.min(128))
         } else {
@@ -480,7 +506,10 @@ impl BincBuffer {
         formatted
     }
 
-    pub fn format_range(&self, range: BitsIndexRange, spec: &FormatSpec) -> Result<String, String> {
+    pub fn check_range(&self, range: BitsIndexRange) -> Result<(), String> {
+        if self.effective_bits == 0 {
+            return Err("Cannot access an empty buffer".to_owned());
+        }
         let high = self.resolve_bit_index(range.0);
         let low = self.resolve_bit_index(range.1);
         if high >= self.effective_bits {
@@ -489,6 +518,13 @@ impl BincBuffer {
         if high < low {
             return Err(format!("Invalid bit range [{}:{}]: high index must be >= low index", high, low));
         }
+        Ok(())
+    }
+
+    pub fn format_range(&self, range: BitsIndexRange, spec: &FormatSpec) -> Result<String, String> {
+        self.check_range(range)?;
+        let high = self.resolve_bit_index(range.0);
+        let low = self.resolve_bit_index(range.1);
         if low == 0 && high == self.effective_bits - 1 {
             return Ok(self.format_full_buffer(spec));
         }
