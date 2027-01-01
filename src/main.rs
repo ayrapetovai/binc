@@ -18,6 +18,7 @@
 
 mod syntax;
 mod buffer;
+mod float;
 mod operators;
 mod history;
 
@@ -29,7 +30,6 @@ use rustyline::error::ReadlineError;
 use rustyline::{Editor, Event, Cmd, KeyEvent, EventHandler};
 use syntax::parse;
 use operators::{HandlerResult};
-use crate::operators::OperationResult;
 use crate::history::History;
 use clap::{Arg, command};
 use colored::{Colorize, Color};
@@ -50,21 +50,6 @@ fn print_ui(number: &BincBuffer) {
     println!();
     println!("{}", line.color(Color::Green));
     println!("{}", number);
-}
-
-type Executor = dyn FnOnce(&mut BincBuffer) -> OperationResult;
-
-fn generate_executor(command: &str) -> Result<Box<Executor>, String> {
-    match parse(command) {
-        Ok((left_operand_source, operator_handler, right_operand_source)) => {
-            Ok(
-                Box::new(move |main_buffer: &mut BincBuffer| {
-                    operator_handler(main_buffer, left_operand_source, right_operand_source)
-                })
-            )
-        },
-        Err(message) => Err(message)
-    }
 }
 
 fn interactive_routine(history_size: usize, append_output: bool) {
@@ -98,9 +83,9 @@ fn interactive_routine(history_size: usize, append_output: bool) {
                     } else {
                         cli_editor.add_history_entry(command);
                     }
-                    match generate_executor(command) {
+                    match parse(command, &main_buffer) {
                         Ok(executor) => {
-                            match executor(&mut main_buffer) {
+                            match executor.execute(&mut main_buffer) {
                                 Ok((handler_result, optional_message)) => {
                                     match handler_result {
                                         HandlerResult::Historical => buffer_history.save(&main_buffer),
@@ -168,9 +153,9 @@ fn not_interactive_routine_with_options(commands: &str, format: &str, prepend0: 
             debug!("skipping empty command");
             continue;
         }
-        match generate_executor(command) {
+        match parse(command, &main_buffer) {
             Ok(executor) => {
-                match executor(&mut main_buffer) {
+                match executor.execute(&mut main_buffer) {
                     Ok((handler_result, optional_message)) => {
                         match handler_result {
                             HandlerResult::Historical => {},

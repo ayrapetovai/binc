@@ -53,7 +53,7 @@ pub fn operator_show_help(_: &mut BincBuffer, _: LeftOperandSource, _: RightOper
     buffer.push_str(" 1 3.14 -0; -inf +inf NaN eps; 'a'\r\n");
 
     buffer.push_str(&"commands:".color(Color::BrightGreen).to_string());
-    buffer.push_str(" intX floatX fixedX printf signed unsigned undo redo about ?");
+    buffer.push_str(" intX float32 float64 fixedX printf signed unsigned undo redo about ?");
 
     Ok((Nonhistorical, Some(buffer)))
 }
@@ -216,6 +216,9 @@ pub fn operator_mod(buffer: &mut BincBuffer, left: LeftOperandSource, right: Rig
             match left {
                 LeftOperandSource::RangeSource(target_range) => {
                     let bits = second_sum_operand.get_bits(BitsIndexRange(BitIndex::HighestBit, BitIndex::LowestBit));
+                    if bits == 0 {
+                        return Err("Cannot take a remainder with a divisor of 0".to_owned());
+                    }
                     buffer.range_mod_bits(target_range, bits);
                 },
                 LeftOperandSource::NamedAccessSource(_) => {},
@@ -225,6 +228,9 @@ pub fn operator_mod(buffer: &mut BincBuffer, left: LeftOperandSource, right: Rig
             match left {
                 LeftOperandSource::RangeSource(target_range) => {
                     let bits = buffer.get_bits(source_range);
+                    if bits == 0 {
+                        return Err("Cannot take a remainder with a divisor of 0".to_owned());
+                    }
                     buffer.range_mod_bits(target_range, bits);
                 },
                 LeftOperandSource::NamedAccessSource(_) => {},
@@ -639,6 +645,19 @@ pub fn operator_unsigned_cyclic_shift_left(buffer: &mut BincBuffer, left: LeftOp
             }
         }
     }
+    Ok((Historical, None))
+}
+
+pub fn operator_float_bits_width(buffer: &mut BincBuffer, left: LeftOperandSource, right: RightOperandSource) -> OperationResult {
+    if !matches!(left, LeftOperandSource::RangeSource(range) if buffer.is_full_range(range)) {
+        return Err("A float mode applies to the entire buffer".to_owned());
+    }
+    let width = match right {
+        RightOperandSource::FormatSource(spec) if spec == "32" => 32,
+        RightOperandSource::FormatSource(spec) if spec == "64" => 64,
+        _ => return Err("Expected float32 or float64".to_owned()),
+    };
+    buffer.convert(BincBufferType::Float, true, width);
     Ok((Historical, None))
 }
 

@@ -85,11 +85,37 @@ To quit binc press `[CTRL+C]`, `[CTRL+D]` or `[CTRL+Q]`.
 | `undo`     | undo last operation                                         |
 | `reduo`    | redo operation, that was "undo"ed                           |
 | `intX`     | treat buffer as an integer, X - bits: 8, 16, 32, 64, 128.   |
-| `floatX`   | treat buffer as a floating point one, X - bits. (not ready) |
+| `float32`, `float64` | interpret the buffer as an IEEE 754 single or double |
 | `fixedX`   | treat buffer as a fixed point one, X - bits. (not ready)    |
 | `printf`   | prints buffer in a specified format (`[p][0](b|o|d|h|x|H|X)` or `c`). |
 | `signed`   | treat buffer as singed int (bit width does not change)      |
 | `unsigned` | treat buffer as unsigned int (bit width does not change)    |
+
+## Floating-point values
+
+`float32` and `float64` reinterpret the stored bits. Changing the width keeps
+the low bits and zero-fills any new high bits, just like `intX`. To enter a
+numeric value, select the width first and then assign the value.
+
+```text
+$ binc -e 'float32; 1.25; +0.25; printf d; printf 0x'
+1.5
+0x3fc00000
+$ binc -e '0x3f800000; float32; [31]=1; printf d; printf x'
+-1
+bf800000
+```
+
+A decimal point or exponent also selects floating-point arithmetic on a
+32- or 64-bit buffer. For example, `1; +2.5e-1` yields `1.25`. As with
+integers, `-2.5` subtracts and `=-2.5` assigns. Use `=-0` for negative
+zero in float mode. `inf`, `NaN` and `eps` are available as operands.
+
+Whole-buffer arithmetic and comparisons use the selected precision.
+Division by zero follows IEEE 754. Decimal output shows the value.
+Binary, octal and hexadecimal output show the stored bits. Use a
+non-decimal assignment such as `0x80000000` to write a bit pattern.
+Bitwise operators and operations on a smaller range still act on bits.
 
 ## Examples
 `(binc) 42` sets number 42 to the buffer.  

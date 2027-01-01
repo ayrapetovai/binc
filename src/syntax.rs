@@ -15,7 +15,8 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 use crate::buffer::{BincBuffer, BitsIndexRange, BitIndex};
-use crate::operators::Operator;
+use crate::operators::{Operator, OperationResult, operator_float_bits_width};
+use crate::float::{FloatOp, Operand};
 use crate::operators::operator_show_help;
 use crate::operators::operator_assign;
 use crate::operators::operator_sum;
@@ -242,6 +243,7 @@ fn syntax_letter(it: ParsingIterator) -> Result<(ParsingIterator, RightOperandSo
 }
 
 enum ParsedOperator {
+    Numeric(Operator, FloatOp),
     Value(Operator),
     Format(Operator),
 }
@@ -255,29 +257,30 @@ fn syntax_operator(it: ParsingIterator) -> (ParsingIterator, Option<ParsedOperat
         Some('h') if it.match_from_current("help") => (it.rewind_n(4), Some(ParsedOperator::Value(operator_show_help as Operator))),
         Some('u') if it.match_from_current("undo") => (it.rewind_n(4), Some(ParsedOperator::Value(operator_undo as Operator))),
         Some('r') if it.match_from_current("redo") => (it.rewind_n(4), Some(ParsedOperator::Value(operator_redo as Operator))),
-        Some('r') if it.match_from_current("root") => (it.rewind_n(4), Some(ParsedOperator::Value(operator_root as Operator))),
+        Some('r') if it.match_from_current("root") => (it.rewind_n(4), Some(ParsedOperator::Numeric(operator_root, FloatOp::Root))),
         Some('r') if it.match_from_current("rnd") => (it.rewind_n(3), Some(ParsedOperator::Value(operator_random as Operator))),
         Some('s') if it.match_from_current("shf") => (it.rewind_n(3), Some(ParsedOperator::Value(operator_shuffle as Operator))),
         Some('r') if it.match_from_current("rev") => (it.rewind_n(3), Some(ParsedOperator::Value(operator_reverse as Operator))),
         Some('c') if it.match_from_current("cnt") => (it.rewind_n(3), Some(ParsedOperator::Value(operator_count as Operator))),
+        Some('f') if it.match_from_current("float") => (it.rewind_n(5), Some(ParsedOperator::Format(operator_float_bits_width))),
         Some('i') if it.match_from_current("int") => (it.rewind_n(3), Some(ParsedOperator::Value(operator_int_bits_width as Operator))),
-        Some('p') if it.match_from_current("pow") => (it.rewind_n(3), Some(ParsedOperator::Value(operator_pow as Operator))),
+        Some('p') if it.match_from_current("pow") => (it.rewind_n(3), Some(ParsedOperator::Numeric(operator_pow, FloatOp::Pow))),
         Some('~') if it.match_from_current("~>>") => (it.rewind_n(3), Some(ParsedOperator::Value(operator_unsigned_cyclic_shift_right as Operator))),
         Some('<') if it.match_from_current("<<~") => (it.rewind_n(3), Some(ParsedOperator::Value(operator_unsigned_cyclic_shift_left as Operator))),
         Some('>') if it.match_from_current(">>>") => (it.rewind_n(3), Some(ParsedOperator::Value(operator_unsigned_shift_right as Operator))),
         Some('<') if it.match_from_current("<>") => (it.rewind_n(2), Some(ParsedOperator::Value(operator_swap as Operator))),
         Some('>') if it.match_from_current(">>") => (it.rewind_n(2), Some(ParsedOperator::Value(operator_signed_shift_right as Operator))),
         Some('<') if it.match_from_current("<<") => (it.rewind_n(2), Some(ParsedOperator::Value(operator_signed_shift_left as Operator))),
-        Some('=') if it.match_from_current("==") => (it.rewind_n(2), Some(ParsedOperator::Value(operator_equals as Operator))),
+        Some('=') if it.match_from_current("==") => (it.rewind_n(2), Some(ParsedOperator::Numeric(operator_equals, FloatOp::Equal))),
         Some('?') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_show_help as Operator))),
-        Some('=') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_assign as Operator))),
-        Some('+') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_sum as Operator))),
-        Some('-') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_sub as Operator))),
-        Some('*') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_mul as Operator))),
-        Some('/') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_div as Operator))),
-        Some('%') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_mod as Operator))),
-        Some('>') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_greater as Operator))),
-        Some('<') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_less as Operator))),
+        Some('=') => (it.rewind_n(1), Some(ParsedOperator::Numeric(operator_assign, FloatOp::Assign))),
+        Some('+') => (it.rewind_n(1), Some(ParsedOperator::Numeric(operator_sum, FloatOp::Add))),
+        Some('-') => (it.rewind_n(1), Some(ParsedOperator::Numeric(operator_sub, FloatOp::Sub))),
+        Some('*') => (it.rewind_n(1), Some(ParsedOperator::Numeric(operator_mul, FloatOp::Mul))),
+        Some('/') => (it.rewind_n(1), Some(ParsedOperator::Numeric(operator_div, FloatOp::Div))),
+        Some('%') => (it.rewind_n(1), Some(ParsedOperator::Numeric(operator_mod, FloatOp::Rem))),
+        Some('>') => (it.rewind_n(1), Some(ParsedOperator::Numeric(operator_greater, FloatOp::Greater))),
+        Some('<') => (it.rewind_n(1), Some(ParsedOperator::Numeric(operator_less, FloatOp::Less))),
         Some('^') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_xor as Operator))),
         Some('&') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_and as Operator))),
         Some('|') => (it.rewind_n(1), Some(ParsedOperator::Value(operator_or as Operator))),
@@ -385,33 +388,86 @@ fn syntax_number(mut it: ParsingIterator, radix: u32, is_negative: bool) -> Resu
     }
 }
 
-pub fn parse(cmd: &str) -> Result<(LeftOperandSource, Operator, RightOperandSource), String> {
-    trace!("parse: command '{}'", cmd);
-    let (it_after_first_operand, left_operand_source) = match syntax_accessor(
-        match ParsingIterator::from(&cmd) {
-            Err(msg) => return Err(format!("Cannot create parser for command '{}': ", cmd) + msg),
-            Ok(it) => it
+pub enum Command {
+    Regular(Operator, LeftOperandSource, RightOperandSource),
+    Float(FloatOp, Operand),
+}
+
+impl Command {
+    pub fn execute(self, buffer: &mut BincBuffer) -> OperationResult {
+        match self {
+            Command::Regular(op, left, right) => op(buffer, left, right),
+            Command::Float(op, operand) => op.execute(buffer, operand),
         }
-    ) {
-        Ok((it, Some(ops))) => (it, LeftOperandSource::RangeSource(ops)),
-        Ok((it, None)) => (it, LeftOperandSource::RangeSource(BitsIndexRange(BitIndex::HighestBit, BitIndex::LowestBit))),
-        Err(message) => return Err(message)
-    };
-    let (it_after_operator, operator_handler, expects_format) = match syntax_operator(it_after_first_operand) {
-        (it, Some(ParsedOperator::Value(h))) => (it, h, false),
-        (it, Some(ParsedOperator::Format(h))) => (it, h, true),
-        (it, None) => (it, operator_assign as Operator, false),
-    };
-    let (it_after_second_operand, right_operand_source) = if expects_format {
-        syntax_format(it_after_operator)?
-    } else {
-        syntax_rvalue(it_after_operator)?
-    };
-    trace!("parse: resulting operands {:?} {:?}", left_operand_source, right_operand_source);
-    if it_after_second_operand.current() != None {
-        return Err(format!("Could not parse all symbols in command, left '{}'", String::from_iter(it_after_second_operand.rest())).to_owned())
     }
-    Ok((left_operand_source, operator_handler, right_operand_source))
+}
+
+// Keep the sign of zero and parse decimal literals at the target precision.
+// Other bases, ranges and character literals still use syntax_rvalue.
+fn float_operand(it: &ParsingIterator, in_float_mode: bool) -> Option<Operand> {
+    let text: String = it.rest().iter().filter(|c| !c.is_whitespace()).collect();
+    let digits = text.trim_start_matches(&['-', '+'][..]);
+    match digits.as_bytes() {
+        [b'[' | b'\'', ..] => return None,
+        [b'0', b'x' | b'X' | b'b' | b'B' | b'o' | b'O' | b'h' | b'H' | b'(', ..] => return None,
+        _ => {}
+    }
+    if !in_float_mode && !digits.contains(&['.', 'e', 'E'][..])
+        && !digits.eq_ignore_ascii_case("inf") && !digits.eq_ignore_ascii_case("nan") {
+        return None;
+    }
+    if text.is_empty() {
+        return Some(Operand::Default);
+    }
+    if digits.len() > 2 && (digits.starts_with("0d") || digits.starts_with("0D")) {
+        let sign = &text[..text.len() - digits.len()];
+        return Some(Operand::Literal(format!("{}{}", sign, &digits[2..])));
+    }
+    Some(Operand::Literal(text))
+}
+
+pub fn parse(cmd: &str, buffer: &BincBuffer) -> Result<Command, String> {
+    trace!("parse: command '{}'", cmd);
+    let it = ParsingIterator::from(cmd).map_err(|msg| msg.to_owned())?;
+    let (it, range) = syntax_accessor(it)?;
+    let range = range.unwrap_or(BitsIndexRange(BitIndex::HighestBit, BitIndex::LowestBit));
+    buffer.check_range(range)?;
+    let (it, op) = syntax_operator(it);
+    let op = op.unwrap_or(ParsedOperator::Numeric(operator_assign, FloatOp::Assign));
+
+    if let ParsedOperator::Numeric(_, float_op) = op {
+        if buffer.is_full_range(range) {
+            if let Some(value) = float_operand(&it, buffer.is_float()) {
+                return Ok(Command::Float(float_op, value));
+            }
+        }
+    }
+
+    let (it, right) = match op {
+        ParsedOperator::Format(_) => syntax_format(it)?,
+        _ => syntax_rvalue(it)?,
+    };
+    if it.current().is_some() {
+        return Err(format!("Could not parse all symbols in command, left '{}'", String::from_iter(it.rest())));
+    }
+    if let RightOperandSource::RangeSource(source) = right {
+        buffer.check_range(source)?;
+    }
+    let handler = match op {
+        // Non-decimal assignments write raw bits, including NaN payloads.
+        ParsedOperator::Numeric(_, float_op) if float_op != FloatOp::Assign &&
+                buffer.is_float() && buffer.is_full_range(range) => {
+            let value = match right {
+                RightOperandSource::RangeSource(source) if buffer.is_full_range(source) => Operand::Current,
+                RightOperandSource::RangeSource(source) => Operand::Literal(buffer.get_bits(source).to_string()),
+                RightOperandSource::DirectSource(number) => Operand::Literal(number.to_string(10, false, false)),
+                _ => return Err("Expected a number or range".to_owned()),
+            };
+            return Ok(Command::Float(float_op, value));
+        }
+        ParsedOperator::Numeric(handler, _) | ParsedOperator::Format(handler) | ParsedOperator::Value(handler) => handler,
+    };
+    Ok(Command::Regular(handler, LeftOperandSource::RangeSource(range), right))
 }
 
 #[test]
@@ -674,12 +730,12 @@ fn syntax_printf_test() {
     let mut buf = BincBuffer::from_str("1234", 16).unwrap();
     buf.convert(crate::buffer::BincBufferType::Integer, true, 32);
 
-    let (left, op, right) = parse("[15:4] printf 0x").unwrap();
-    let res = op(&mut buf, left, right).unwrap();
+    let cmd = parse("[15:4] printf 0x", &buf).unwrap();
+    let res = cmd.execute(&mut buf).unwrap();
     assert_eq!(res.1, Some("0x123".to_owned()));
 
-    let (left, op, right) = parse("printf").unwrap();
-    assert!(op(&mut buf, left, right).is_err());
+    let cmd = parse("printf", &buf).unwrap();
+    assert!(cmd.execute(&mut buf).is_err());
 
-    assert!(parse("printf x + 1").is_err());
+    assert!(parse("printf x + 1", &buf).is_err());
 }
